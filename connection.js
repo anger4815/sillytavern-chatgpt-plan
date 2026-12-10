@@ -30,9 +30,8 @@ export function createConnection({ settings, apiPanel, headers, setModel, reconn
         });
         if (response.ok) return response;
         const data = await response.json().catch(() => ({}));
-        if (response.status === 404 || (response.status === 403 && !data.error)) {
-            throw new Error('无法连接本地 SIWC 后端。请检查酒馆配置，并使用本机地址打开酒馆。');
-        }
+        if (response.status === 404) throw new Error('本地 SIWC 后端未加载。请运行 Install.ps1，启用 enableServerPlugins 后重启酒馆。');
+        if (response.status === 403 && !data.error) throw new Error('本地 SIWC 后端拒绝了连接。请通过本机回环地址打开酒馆。');
         throw planError(data.error);
     }
 

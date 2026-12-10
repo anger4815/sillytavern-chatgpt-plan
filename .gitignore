@@ -6,4 +6,4 @@ data/
 *.log
 *.zip
 auth.json
-chatgpt-plan-usage/chatgpt-button-white-21.svg
+/chatgpt-button-white-21.svg

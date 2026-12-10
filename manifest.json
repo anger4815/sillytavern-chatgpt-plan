@@ -1,7 +1,8 @@
 {
     "display_name": "ChatGPT 订阅额度",
     "author": "SillyTavern SIWC integration",
-    "version": "0.2.0",
+    "version": "0.2.1",
+    "homePage": "https://github.com/anger4815/sillytavern-chatgpt-plan",
     "loading_order": 105,
     "minimum_client_version": "1.19.1",
     "js": "index.js",

@@ -2,19 +2,22 @@
 
 适用于 Windows 本地单用户 SillyTavern **1.19.1**。在 **扩展程序 → ChatGPT 订阅额度** 管理 ChatGPT 账户、授权和用量。在 **API 连接 → 聊天补全 → ChatGPT Plan Usage** 选择模型后，用酒馆原来的输入框聊天。
 
-`chatgpt-plan-usage` 是一个标准 SillyTavern 前端扩展目录。酒馆和酒馆助手都通过 `manifest.json` 识别它。在 **扩展程序 → 管理扩展程序** 可以启用、禁用或移除前端。禁用会收起界面和订阅来源，保留账户注册与加密凭据。登录、刷新凭据和生成请求由本地 `plugins/chatgpt-plan` 后端完成。SillyTavern 1.19.1 的前端需要随包提供的连接桥，下一代官方自定义来源接口从 1.20.0 起可用。[SillyTavern 扩展文档](https://docs.sillytavern.app/for-contributors/writing-extensions/) · [酒馆助手扩展接口](https://n0vi028.github.io/JS-Slash-Runner-Doc/guide/功能详情/安装酒馆扩展.html) · [来源集成文档](https://docs.sillytavern.app/for-contributors/provider-integrations/)
+酒馆和酒馆助手从仓库根目录读取 `manifest.json`。在 **扩展程序 → 管理扩展程序** 可以启用、禁用或移除前端。登录、凭据刷新和生成由本地 `plugins/chatgpt-plan` 后端执行，SillyTavern 1.19.1 通过随包提供的连接桥接入原生聊天框。[SillyTavern 扩展文档](https://docs.sillytavern.app/for-contributors/writing-extensions/) · [酒馆助手扩展接口](https://n0vi028.github.io/JS-Slash-Runner-Doc/guide/功能详情/安装酒馆扩展.html)
 
-## 安装或从旧版本迁移
+## 安装
 
-需要可正常运行的 SillyTavern 1.19.1、Windows、Node.js 22.12 及以上版本和 Git。解压缩后在 PowerShell 运行以下命令，替换为实际安装路径。
+需要可正常运行的 SillyTavern 1.19.1、Windows、Node.js 22.12 及以上版本和 Git。
 
-```powershell
-.\Install.ps1 -SillyTavernPath 'C:\路径\SillyTavern'
-```
+1. 在 **扩展程序 → 安装扩展程序** 中填入本仓库地址 `https://github.com/anger4815/sillytavern-chatgpt-plan`，选择安装给当前用户。该操作安装前端。
+2. 退出酒馆，在酒馆根目录打开 PowerShell，运行本地安装脚本。脚本会复用已安装的前端，并安装本地后端和 1.19.1 连接桥。
 
-- 已装旧版 SIWC 插件时，脚本保留该后端和当前凭据，在当前用户的扩展目录安装界面。安装完成后刷新浏览器即可。
-- 首次安装时，脚本按固定提交获取官方 DevKit 并编译。本地 `config.yaml` 需启用 `enableServerPlugins: true`，然后启动或重启酒馆。
-- 脚本会备份修改前的源码，使用 SHA-256 检查安装前后的聊天文件。默认备份路径为酒馆根目录的 `backups/chatgpt-plan-ui-*`。
+   ```powershell
+   .\data\default-user\extensions\sillytavern-chatgpt-plan\Install.ps1 -SillyTavernPath .
+   ```
+
+3. 在酒馆的 `config.yaml` 中设为 `enableServerPlugins: true`，再启动酒馆。
+
+也可以下载或克隆本仓库，在源码目录运行 `.\Install.ps1 -SillyTavernPath 'C:\路径\SillyTavern'`，一次安装前端和后端。脚本会备份要修改的源码，并用 SHA-256 核对聊天文件。
 
 ## 使用
 

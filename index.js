@@ -10,19 +10,19 @@ let cleanup;
 export async function activate() {
     if (cleanup) return;
     const { getRequestHeaders, renderExtensionTemplateAsync, Popup } = SillyTavern.getContext();
+    const bridgeReady = typeof chatCompletion.registerChatGPTPlanSource === 'function';
     const html = await renderExtensionTemplateAsync(name, 'settings', {
+        bridgeReady,
         buttonIcon: new URL('chatgpt-button-white-21.svg', extensionPath).pathname,
     });
+    if (cleanup || document.getElementById('siwc_extension')) return;
     const elements = $(html);
     const settings = elements.filter('#siwc_extension')[0];
     const apiPanel = elements.filter('#siwc_connection_panel')[0];
     document.getElementById('extensions_settings2').append(settings);
     cleanup = () => settings.remove();
 
-    if (!chatCompletion.registerChatGPTPlanSource) {
-        settings.querySelector('#siwc_status').textContent = '此扩展需要本地 SIWC 后端和 SillyTavern 1.19.1 的连接桥。请运行扩展随附的安装脚本。';
-        return;
-    }
+    if (!bridgeReady) return;
 
     const sourcePicker = document.getElementById('chat_completion_source');
     const option = new Option('ChatGPT Plan Usage', source);

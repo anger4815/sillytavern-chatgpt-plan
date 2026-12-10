@@ -5,6 +5,7 @@
     </div>
     <div class="inline-drawer-content">
         <div class="siwc-settings">
+            {{#if bridgeReady}}
             <p id="siwc_status" role="status" aria-live="polite">正在检查 ChatGPT 连接…</p>
             <label for="siwc_account">ChatGPT 账户</label>
             <select id="siwc_account" class="text_pole" disabled><option value="">添加 ChatGPT 账户</option></select>
@@ -28,6 +29,10 @@
                 <p>登录后，账户资料和凭据加密保存在当前 Windows 用户下。你发送消息时，酒馆会将生成需要的角色设定、提示词和对话历史发送给 OpenAI。符合资格的 ChatGPT Plus 或 Pro 账户可使用订阅额度或适用的点数。你可以退出登录，或在 ChatGPT 设置中移除授权。</p>
                 <p><a href="https://openai.com/policies/sign-in-with-chatgpt-terms/" target="_blank" rel="noopener noreferrer">登录条款</a> · <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI 隐私政策</a></p>
             </details>
+            {{else}}
+            <p id="siwc_status" role="status">前端已安装。请运行 Install.ps1 配置本地后端，然后重启酒馆。</p>
+            <a href="https://github.com/anger4815/sillytavern-chatgpt-plan#安装" target="_blank" rel="noopener noreferrer">查看安装步骤</a>
+            {{/if}}
         </div>
     </div>
 </div>

@@ -27,20 +27,41 @@ $configJson = & node.exe -e $readConfig $target
 if ($LASTEXITCODE -ne 0) { throw 'Could not verify the SillyTavern local configuration.' }
 $config = $configJson | ConvertFrom-Json
 $userData = (Resolve-Path -LiteralPath (Join-Path $config.dataRoot 'default-user')).ProviderPath
-$extensions = Join-Path $userData 'extensions'
-$name = 'chatgpt-plan-usage'
-$extension = Join-Path $extensions $name
-if ((Test-Path -LiteralPath $extension) -or (Test-Path -LiteralPath (Join-Path $target "public/scripts/extensions/third-party/$name"))) {
-    throw 'The ChatGPT Plan Usage UI extension is already installed.'
+$localExtensions = Join-Path $userData 'extensions'
+$globalExtensions = Join-Path $target 'public/scripts/extensions/third-party'
+$extensionName = 'sillytavern-chatgpt-plan'
+$extension = Join-Path $localExtensions $extensionName
+$candidates = @(
+    $extension
+    (Join-Path $globalExtensions $extensionName)
+    (Join-Path $localExtensions 'chatgpt-plan-usage')
+    (Join-Path $globalExtensions 'chatgpt-plan-usage')
+)
+$installedExtension = $candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'manifest.json') -PathType Leaf } | Select-Object -First 1
+if ($installedExtension) {
+    $manifest = Get-Content -LiteralPath (Join-Path $installedExtension 'manifest.json') -Raw | ConvertFrom-Json
+    $sourceManifest = Get-Content -LiteralPath (Join-Path $source 'manifest.json') -Raw | ConvertFrom-Json
+    if ($manifest.display_name -ne $sourceManifest.display_name -or $manifest.js -ne 'index.js') {
+        throw 'An unrelated extension is using the ChatGPT Plan Usage directory.'
+    }
+    $extension = $installedExtension
+} elseif (Test-Path -LiteralPath $extension) {
+    throw 'The ChatGPT Plan Usage directory exists without a manifest.json.'
 }
 
-$isMigration = Test-Path -LiteralPath (Join-Path $backend 'index.mjs')
-$patchName = if ($isMigration) { 'migrate-0.1.0.patch' } else { 'bridge-1.19.1.patch' }
-$patch = Join-Path $source $patchName
-$files = if ($isMigration) {
-    'public/index.html', 'public/scripts/openai.js', 'public/scripts/chatgpt-plan.js'
-} else {
-    'public/script.js', 'public/scripts/openai.js'
+$backendExists = Test-Path -LiteralPath (Join-Path $backend 'index.mjs') -PathType Leaf
+$isMigration = $backendExists -and (Test-Path -LiteralPath (Join-Path $target 'public/scripts/chatgpt-plan.js') -PathType Leaf)
+$bridgePatch = Join-Path $source 'bridge-1.19.1.patch'
+& git.exe -C $target apply --reverse --check $bridgePatch 2>$null
+$bridgeInstalled = $LASTEXITCODE -eq 0
+$patch = $null
+if (!$bridgeInstalled) {
+    $patch = if ($isMigration) { Join-Path $source 'migrate-0.1.0.patch' } else { $bridgePatch }
+    $files = if ($isMigration) {
+        'public/index.html', 'public/scripts/openai.js', 'public/scripts/chatgpt-plan.js'
+    } else {
+        'public/script.js', 'public/scripts/openai.js'
+    }
 }
 
 function Invoke-Checked {
@@ -69,28 +90,33 @@ function Remove-CreatedFolder {
     param([string]$Path, [string]$Parent)
     $resolved = (Resolve-Path -LiteralPath $Path).ProviderPath
     $expectedParent = (Resolve-Path -LiteralPath $Parent).ProviderPath
-    if ((Split-Path -Parent $resolved) -ne $expectedParent -or (Split-Path -Leaf $resolved) -notin @('chatgpt-plan', 'chatgpt-plan-usage') -or
+    if ((Split-Path -Parent $resolved) -ne $expectedParent -or (Split-Path -Leaf $resolved) -notin @('chatgpt-plan', $extensionName) -or
         ((Get-Item -LiteralPath $resolved).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Could not verify the cleanup path.'
     }
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 
-Invoke-Checked git.exe @('-C', $target, 'apply', '--check', $patch)
-if (!$BackupDirectory) { $BackupDirectory = Join-Path $target "backups/chatgpt-plan-ui-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
-if (Test-Path -LiteralPath $BackupDirectory) { throw 'The backup directory already exists.' }
-foreach ($file in $files) {
-    $backupFile = Join-Path $BackupDirectory $file
-    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backupFile)
-    Copy-Item -LiteralPath (Join-Path $target $file) -Destination $backupFile
+if ($patch) {
+    Invoke-Checked git.exe @('-C', $target, 'apply', '--check', $patch)
+    if (!$BackupDirectory) { $BackupDirectory = Join-Path $target "backups/chatgpt-plan-ui-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+    if (Test-Path -LiteralPath $BackupDirectory) { throw 'The backup directory already exists.' }
+    foreach ($file in $files) {
+        $backupFile = Join-Path $BackupDirectory $file
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backupFile)
+        Copy-Item -LiteralPath (Join-Path $target $file) -Destination $backupFile
+    }
 }
 
 $before = @(Get-ChatSnapshot | Sort-Object Path)
 $createdBackend = $false
 $createdExtension = $false
+$createdIcon = $false
 $applied = $false
+$iconName = 'chatgpt-button-white-21.svg'
+$installedIcon = Join-Path $extension $iconName
 try {
-    if (!$isMigration) {
+    if (!$backendExists) {
         $null = New-Item -ItemType Directory -Path $backend
         $createdBackend = $true
         foreach ($item in Get-ChildItem -LiteralPath (Join-Path $source 'plugin') -Force) {
@@ -100,32 +126,38 @@ try {
         Invoke-Checked npm.cmd @('--prefix', $backend, 'run', 'setup')
     }
 
-    $null = New-Item -ItemType Directory -Path $extension
-    $createdExtension = $true
-    $extensionSource = Join-Path $source $name
-    foreach ($item in Get-ChildItem -LiteralPath $extensionSource -File | Where-Object Name -ne 'manifest.json') {
-        Copy-Item -LiteralPath $item.FullName -Destination $extension
+    if (!$installedExtension) {
+        $null = New-Item -ItemType Directory -Path $extension
+        $createdExtension = $true
+        foreach ($file in 'index.js', 'connection.js', 'settings.html', 'style.css') {
+            Copy-Item -LiteralPath (Join-Path $source $file) -Destination $extension
+        }
     }
-    $icon = if ($isMigration) {
-        Join-Path $target 'public/scripts/chatgpt-plan/chatgpt-button-white-21.svg'
-    } else {
-        Join-Path $backend 'devkit/assets/brand/chatgpt-button-white-21.svg'
+    if (!(Test-Path -LiteralPath $installedIcon)) {
+        $icon = Join-Path $backend "devkit/assets/brand/$iconName"
+        if (!(Test-Path -LiteralPath $icon)) { $icon = Join-Path $target "public/scripts/chatgpt-plan/$iconName" }
+        Copy-Item -LiteralPath $icon -Destination $installedIcon
+        $createdIcon = $true
     }
-    Copy-Item -LiteralPath $icon -Destination $extension
-    Invoke-Checked git.exe @('-C', $target, 'apply', $patch)
-    $applied = $true
-    Copy-Item -LiteralPath (Join-Path $extensionSource 'manifest.json') -Destination $extension
+    if ($patch) {
+        Invoke-Checked git.exe @('-C', $target, 'apply', $patch)
+        $applied = $true
+    }
+    if ($createdExtension) {
+        Copy-Item -LiteralPath (Join-Path $source 'manifest.json') -Destination $extension
+    }
 
     $after = @(Get-ChatSnapshot | Sort-Object Path)
     if ($before.Count -ne $after.Count -or ($before.Count -and (Compare-Object $before $after -Property Path, Size, Hash))) {
         throw 'A chat file changed while installation was running. Installation will roll back its own files.'
     }
 } catch {
-    if ($createdExtension) { Remove-CreatedFolder -Path $extension -Parent $extensions }
+    if ($createdExtension) { Remove-CreatedFolder -Path $extension -Parent $localExtensions }
+    elseif ($createdIcon) { Remove-Item -LiteralPath $installedIcon }
     if ($applied) { Invoke-Checked git.exe @('-C', $target, 'apply', '--reverse', $patch) }
     if ($createdBackend) { Remove-CreatedFolder -Path $backend -Parent (Join-Path $target 'plugins') }
     throw
 }
 
-Write-Output "Installed ChatGPT Plan Usage as a local UI extension. Verified $($after.Count) chat files by SHA-256."
+Write-Output "Installed ChatGPT Plan Usage. Verified $($after.Count) chat files by SHA-256."
 if (!$config.enabled) { Write-Output 'Set enableServerPlugins: true in config.yaml and restart SillyTavern.' }
