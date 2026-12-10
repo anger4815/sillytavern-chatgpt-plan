@@ -1,0 +1,9 @@
+node_modules/
+devkit/
+backups/
+data/
+.env*
+*.log
+*.zip
+auth.json
+chatgpt-plan-usage/chatgpt-button-white-21.svg

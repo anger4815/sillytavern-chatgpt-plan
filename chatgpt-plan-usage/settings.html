@@ -1,0 +1,42 @@
+<div id="siwc_extension" class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+        <b>ChatGPT 订阅额度</b>
+        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+    <div class="inline-drawer-content">
+        <div class="siwc-settings">
+            <p id="siwc_status" role="status" aria-live="polite">正在检查 ChatGPT 连接…</p>
+            <label for="siwc_account">ChatGPT 账户</label>
+            <select id="siwc_account" class="text_pole" disabled><option value="">添加 ChatGPT 账户</option></select>
+            <div class="siwc-actions">
+                <button type="button" id="siwc_signin" class="menu_button" disabled>
+                    <img src="{{buttonIcon}}" width="21" height="21" alt=""> Continue with ChatGPT
+                </button>
+                <button type="button" id="siwc_cancel" class="menu_button" hidden>取消登录</button>
+                <button type="button" id="siwc_select" class="menu_button" disabled>切换到所选账户</button>
+                <button type="button" id="siwc_consent" class="menu_button" disabled>授权使用订阅额度</button>
+                <button type="button" id="siwc_signout" class="menu_button" disabled>退出登录</button>
+            </div>
+            <div class="siwc-actions">
+                <button type="button" id="siwc_use_for_chat" class="menu_button" disabled>切换到 ChatGPT 连接</button>
+                <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">管理用量</a>
+                <a href="https://chatgpt.com/#settings" target="_blank" rel="noopener noreferrer" title="在 ChatGPT 设置的安全与登录中管理应用授权">管理授权</a>
+                <button type="button" id="siwc_resume" class="menu_button" hidden>核对用量后恢复</button>
+            </div>
+            <details>
+                <summary>隐私与权限</summary>
+                <p>登录后，账户资料和凭据加密保存在当前 Windows 用户下。你发送消息时，酒馆会将生成需要的角色设定、提示词和对话历史发送给 OpenAI。符合资格的 ChatGPT Plus 或 Pro 账户可使用订阅额度或适用的点数。你可以退出登录，或在 ChatGPT 设置中移除授权。</p>
+                <p><a href="https://openai.com/policies/sign-in-with-chatgpt-terms/" target="_blank" rel="noopener noreferrer">登录条款</a> · <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI 隐私政策</a></p>
+            </details>
+        </div>
+    </div>
+</div>
+<div id="siwc_connection_panel" data-source="chatgpt-plan" style="display: none;">
+    <label for="model_siwc_select">ChatGPT 订阅模型</label>
+    <select id="model_siwc_select" class="text_pole"><option value="">选择模型</option></select>
+    <div class="siwc-actions">
+        <span id="siwc_using" hidden>正在使用 ChatGPT 订阅额度</span>
+        <button type="button" id="siwc_open_extension" class="menu_button">管理 ChatGPT 账户</button>
+        <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">管理用量</a>
+    </div>
+</div>

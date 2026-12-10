@@ -1,0 +1,29 @@
+#siwc_extension .siwc-settings {
+    padding-block: 0.3rem;
+}
+
+#siwc_extension .siwc-actions,
+#siwc_connection_panel .siwc-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.6rem;
+}
+
+#siwc_extension .menu_button,
+#siwc_connection_panel .menu_button {
+    width: auto;
+}
+
+#siwc_signin {
+    background: #000;
+    color: #fff;
+    gap: 0.4rem;
+    min-height: 40px;
+    padding-inline: 0.7rem;
+}
+
+#siwc_extension [hidden],
+#siwc_connection_panel [hidden] {
+    display: none;
+}

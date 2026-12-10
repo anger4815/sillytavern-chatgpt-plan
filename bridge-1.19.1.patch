@@ -1,0 +1,211 @@
+diff --git a/public/script.js b/public/script.js
+index 777a2d5..4379ceb 100644
+--- a/public/script.js
++++ b/public/script.js
+@@ -3809,7 +3809,7 @@ class StreamingProcessor {
+         await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: true });
+ 
+         const isAborted = this.abortController.signal.aborted;
+-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(text)) {
++        if (!isAborted && !isChatGPTPlanSelected() && power_user.auto_swipe && generatedTextFiltered(text)) {
+             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
+         }
+         await saveChatConditional();
+@@ -4288,6 +4288,11 @@ function removeLastMessage() {
+  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
+  */
+ export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0 } = {}, dryRun = false) {
++    if (!dryRun && isChatGPTPlanSelected() && (automatic_trigger || type === 'quiet' ||
++        (!is_group_generating && !navigator.userActivation?.isActive))) {
++        unblockGeneration(type);
++        return;
++    }
+     console.log('Generate entered');
+     setGenerationProgress(0);
+     generation_started = new Date();
+@@ -5564,7 +5569,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
+         }
+ 
+         const isAborted = abortController && abortController.signal.aborted;
+-        if (!isAborted && power_user.auto_swipe && generatedTextFiltered(getMessage)) {
++        if (!isAborted && !isChatGPTPlanSelected() && power_user.auto_swipe && generatedTextFiltered(getMessage)) {
+             is_send_press = false;
+             return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
+         }
+@@ -5714,6 +5719,7 @@ export function getNextMessageId(type) {
+  * @returns {boolean} Whether the message should be auto-continued
+  */
+ export function shouldAutoContinue(messageChunk, isImpersonate) {
++    if (isChatGPTPlanSelected()) return false;
+     if (!power_user.auto_continue.enabled) {
+         console.debug('Auto-continue is disabled by user.');
+         return false;
+@@ -5775,6 +5781,10 @@ export function shouldAutoContinue(messageChunk, isImpersonate) {
+     }
+ }
+ 
++function isChatGPTPlanSelected() {
++    return main_api === 'openai' && oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN;
++}
++
+ /**
+  * Triggers auto-continue if the message meets the criteria.
+  * @param {string} messageChunk Current message chunk
+diff --git a/public/scripts/openai.js b/public/scripts/openai.js
+index bab82ee..9d9d628 100644
+--- a/public/scripts/openai.js
++++ b/public/scripts/openai.js
+@@ -98,6 +98,7 @@ export {
+ };
+ 
+ let openai_messages_count = 0;
++let chatGPTPlanAdapter = null;
+ 
+ const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{charIfNotGroup}} and {{user}}.';
+ const default_nsfw_prompt = '';
+@@ -175,6 +176,7 @@ let biasCache = undefined;
+ export let model_list = [];
+ 
+ export const chat_completion_sources = {
++    CHATGPT_PLAN: 'chatgpt-plan',
+     OPENAI: 'openai',
+     CLAUDE: 'claude',
+     OPENROUTER: 'openrouter',
+@@ -316,6 +318,7 @@ export const settingsToUpdate = {
+     group_models: ['#cc_group_models', 'group_models', true, true],
+     sort_models: ['#cc_sort_models', 'sort_models', false, true],
+     openai_model: ['#model_openai_select', 'openai_model', false, true],
++    chatgpt_plan_model: ['#model_siwc_select', 'chatgpt_plan_model', false, true],
+     claude_model: ['#model_claude_select', 'claude_model', false, true],
+     openrouter_model: ['#model_openrouter_select', 'openrouter_model', false, true],
+     openrouter_use_fallback: ['#openrouter_use_fallback', 'openrouter_use_fallback', true, true],
+@@ -409,6 +412,7 @@ export const settingsToUpdate = {
+ };
+ 
+ const default_settings = {
++    chatgpt_plan_model: '',
+     preset_settings_openai: 'Default',
+     temp_openai: 1.0,
+     freq_pen_openai: 0,
+@@ -1723,6 +1727,8 @@ export function getChatCompletionModel(settings = null) {
+     settings = settings ?? oai_settings;
+     const source = settings.chat_completion_source;
+     switch (source) {
++        case chat_completion_sources.CHATGPT_PLAN:
++            return settings.chatgpt_plan_model;
+         case chat_completion_sources.CLAUDE:
+             return settings.claude_model;
+         case chat_completion_sources.OPENAI:
+@@ -3135,13 +3141,22 @@ export async function createGenerationParameters(settings, model, type, messages
+  * @returns {Promise<unknown>}
+  * @throws {Error}
+  */
+-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } = {}) {
++async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, planTest = false } = {}) {
+     // Provide default abort signal
+     if (!signal) {
+         signal = new AbortController().signal;
+     }
+ 
+     const model = getChatCompletionModel(oai_settings);
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++        const adapter = chatGPTPlanAdapter;
++        if (!adapter) throw new Error(t`Enable the ChatGPT Plan Usage extension before sending a chat.`);
++        if (type === 'quiet' && !planTest) throw new Error('ChatGPT Plan Usage is available for interactive SillyTavern chats.');
++        if (jsonSchema) throw new Error('ChatGPT Plan Usage supports text replies.');
++        const data = { model, messages, stream: oai_settings.stream_openai && type !== 'quiet' };
++        await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, data);
++        return adapter.generate({ ...data, signal, refreshStatus: reconnectOpenAi });
++    }
+     const { generate_data, stream, canMultiSwipe } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data);
+ 
+@@ -4401,7 +4416,11 @@ function loadOpenAISettings(data, settings) {
+     $('#openrouter_providers_chat').trigger('change');
+     $('#openrouter_quantizations_chat').trigger('change');
+     $('#nanogpt_provider').trigger('change');
+-    $('#chat_completion_source').trigger('change');
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN && !chatGPTPlanAdapter) {
++        showUnavailableChatGPTPlan();
++    } else {
++        $('#chat_completion_source').trigger('change');
++    }
+ }
+ 
+ function setNamesBehaviorControls() {
+@@ -4457,6 +4476,16 @@ function setToolReasoningControls() {
+ }
+ 
+ async function getStatusOpen() {
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++        const signal = abortStatusCheck.signal;
++        const connected = await chatGPTPlanAdapter?.checkConnection({ signal, preferredModel: oai_settings.chatgpt_plan_model });
++        if (!signal.aborted && oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++            setOnlineStatus(connected ? t`Valid` : 'no_connection');
++            updateFeatureSupportFlags();
++            return resultCheckStatus();
++        }
++        return;
++    }
+     const noValidateSources = [
+         chat_completion_sources.CLAUDE,
+         chat_completion_sources.AI21,
+@@ -6177,7 +6206,7 @@ async function testApiConnection() {
+     }
+ 
+     try {
+-        const reply = await sendOpenAIRequest('quiet', [{ 'role': 'user', 'content': 'Hi' }], new AbortController().signal);
++        const reply = await sendOpenAIRequest('quiet', [{ 'role': 'user', 'content': 'Hi' }], new AbortController().signal, { planTest: navigator.userActivation?.isActive });
+         console.log(reply);
+         toastr.success(t`API connection successful!`);
+     } catch (err) {
+@@ -6754,6 +6783,40 @@ function updateFeatureSupportFlags() {
+     }
+ }
+ 
++export function setChatGPTPlanModel(model) {
++    if (oai_settings.chatgpt_plan_model === model) return;
++    oai_settings.chatgpt_plan_model = model;
++    saveSettingsDebounced();
++}
++
++function showUnavailableChatGPTPlan() {
++    const picker = $('#chat_completion_source');
++    if (!picker.find('#unavailable_chatgpt_plan').length) {
++        $('<option id="unavailable_chatgpt_plan" value="" disabled></option>').text(t`Select a Chat Completion source`).prependTo(picker);
++    }
++    picker.val('');
++    cancelStatusCheck('ChatGPT Plan Usage extension is unavailable');
++    setOnlineStatus('no_connection');
++    toggleChatCompletionForms();
++    updateFeatureSupportFlags();
++    resultCheckStatus();
++}
++
++/** Registers the transport provided by the installed ChatGPT Plan Usage UI extension. */
++export function registerChatGPTPlanSource(adapter) {
++    if (chatGPTPlanAdapter) throw new Error('A ChatGPT Plan Usage extension is already active.');
++    chatGPTPlanAdapter = adapter;
++    $('#unavailable_chatgpt_plan').remove();
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++        $('#chat_completion_source').val(chat_completion_sources.CHATGPT_PLAN).trigger('change');
++    }
++    return () => {
++        if (chatGPTPlanAdapter !== adapter) return;
++        chatGPTPlanAdapter = null;
++        if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) showUnavailableChatGPTPlan();
++    };
++}
++
+ export function initOpenAI() {
+     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+         name: 'proxy',
+@@ -6965,6 +7028,8 @@ export function initOpenAI() {
+     });
+ 
+     $('#chat_completion_source').on('change', function () {
++        if (this.selectedOptions[0]?.id === 'unavailable_chatgpt_plan') return;
++        $('#unavailable_chatgpt_plan').remove();
+         cancelStatusCheck('Chat Completion source changed');
+         model_list = [];
+         oai_settings.chat_completion_source = String($(this).find(':selected').val());

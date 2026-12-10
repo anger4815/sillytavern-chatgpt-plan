@@ -1,0 +1,373 @@
+diff --git a/public/index.html b/public/index.html
+index a8d7903..7b028e4 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -16,9 +16,6 @@
+         body {
+             background-color: rgb(36, 36, 37);
+         }
+-        #siwc_panel [hidden] {
+-            display: none;
+-        }
+     </style>
+     <link rel="preload" as="style" href="style.css">
+     <link rel="manifest" crossorigin="use-credentials" href="manifest.json">
+@@ -2925,7 +2922,6 @@
+                         <select id="chat_completion_source">
+                             <optgroup>
+                                 <option value="openai">OpenAI</option>
+-                                <option value="chatgpt-plan">ChatGPT Plan Usage</option>
+                                 <option value="custom" data-i18n="Custom (OpenAI-compatible)">Custom (OpenAI-compatible)</option>
+                             </optgroup>
+                             <optgroup>
+@@ -3036,35 +3032,6 @@
+                                 </b>
+                             </div>
+                         </div>
+-                        <div id="siwc_panel" data-source="chatgpt-plan" style="display: none;">
+-                            <p>Use an eligible ChatGPT Plus or Pro plan or credits for your SillyTavern text chats.</p>
+-                            <details class="margin-bot-10px">
+-                                <summary>Privacy and permissions</summary>
+-                                <p>SillyTavern stores the connected account information and credentials on this Windows device under your Windows user. When you ask for a reply, SillyTavern sends the selected model, character information, prompts and relevant chat history to OpenAI to generate text. You can sign out here or remove the connection in ChatGPT settings.</p>
+-                                <p><a href="https://openai.com/policies/sign-in-with-chatgpt-terms/" target="_blank" rel="noopener noreferrer">Sign in with ChatGPT Terms</a> · <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI Privacy Policy</a></p>
+-                            </details>
+-                            <label for="siwc_account">ChatGPT account</label>
+-                            <select id="siwc_account"><option value="">Add a ChatGPT account</option></select>
+-                            <div class="flex-container flexGap5">
+-                                <button type="button" id="siwc_signin" class="menu_button" style="background: #000; color: #fff; min-height: 40px; width: auto; gap: 6px;">
+-                                    <img src="/scripts/chatgpt-plan/chatgpt-button-white-21.svg" width="21" height="21" alt=""> Continue with ChatGPT
+-                                </button>
+-                                <button type="button" id="siwc_cancel" class="menu_button" hidden>Cancel sign-in</button>
+-                                <button type="button" id="siwc_select" class="menu_button" disabled>Use selected account</button>
+-                                <button type="button" id="siwc_consent" class="menu_button" disabled>Enable plan usage</button>
+-                                <button type="button" id="siwc_signout" class="menu_button" disabled>Sign out</button>
+-                            </div>
+-                            <p id="siwc_status" role="status" aria-live="polite">Connect to check your ChatGPT account.</p>
+-                            <label for="model_siwc_select">ChatGPT plan model</label>
+-                            <select id="model_siwc_select"><option value="">Select a model</option></select>
+-                            <div class="flex-container alignitemscenter flexGap5">
+-                                <span id="siwc_using" hidden>Using ChatGPT plan</span>
+-                                <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
+-                                <a href="https://chatgpt.com/#settings" target="_blank" rel="noopener noreferrer" title="In Settings, open Security and login, then Login connections to disconnect SillyTavern">Manage authorization</a>
+-                                <button type="button" id="siwc_resume" class="menu_button" hidden>Resume after checking usage</button>
+-                            </div>
+-                            <small>Text replies use the account’s supported models and OpenAI’s response settings. The Streaming switch controls display in SillyTavern.</small>
+-                        </div>
+                         <form id="openai_form" data-source="openai" action="javascript:void(null);" method="post" enctype="multipart/form-data">
+                             <h4><span data-i18n="OpenAI API key">OpenAI API key</span></h4>
+                             <div>
+diff --git a/public/scripts/chatgpt-plan.js b/public/scripts/chatgpt-plan.js
+deleted file mode 100644
+index 7d3f8cf..0000000
+--- a/public/scripts/chatgpt-plan.js
++++ /dev/null
+@@ -1,194 +0,0 @@
+-import { getEventSourceStream } from './sse-stream.js';
+-
+-const api = '/api/plugins/chatgpt-plan';
+-let activeProfile;
+-let sendHeaders;
+-let connection;
+-let busy = false;
+-
+-async function post(path, body = {}, signal) {
+-    const response = await fetch(`${api}${path}`, {
+-        method: 'POST', headers: sendHeaders(), body: JSON.stringify(body), signal,
+-        credentials: 'same-origin', mode: 'same-origin', cache: 'no-store',
+-    });
+-    if (!response.ok) {
+-        const data = await response.json().catch(() => ({}));
+-        if (response.status === 404 || response.status === 403 && !data.error) {
+-            throw new Error('ChatGPT Plan Usage is unavailable. Open SillyTavern on loopback and check the server plugin configuration.');
+-        }
+-        throw planError(data.error);
+-    }
+-    return response;
+-}
+-
+-function planError(detail) {
+-    const message = detail?.message || 'The ChatGPT Plan Usage request failed.';
+-    const error = new Error(detail?.requestId ? `${message} Request ID ${detail.requestId}` : message);
+-    error.code = detail?.code;
+-    return error;
+-}
+-
+-function showError(error) {
+-    if (error.name !== 'AbortError') toastr.error(error.message, 'ChatGPT Plan Usage', { escapeHtml: true });
+-}
+-
+-function renderConnection(panel, status) {
+-    connection = status;
+-    const { session, profiles, signInError, signingIn, restriction } = status;
+-    activeProfile = session.profileId;
+-    const picker = panel.querySelector('#siwc_account');
+-    const previous = picker.value;
+-    picker.replaceChildren(new Option('Add a ChatGPT account', ''));
+-    for (const profile of profiles) {
+-        const label = profile.identity?.email ? `${profile.identity.email} · ${profile.label}` : profile.label;
+-        picker.add(new Option(label, profile.id));
+-    }
+-    picker.value = profiles.some((profile) => profile.id === previous) ? previous : activeProfile || '';
+-    panel.querySelector('#siwc_signout').disabled = session.status !== 'connected';
+-    panel.querySelector('#siwc_cancel').hidden = !signingIn;
+-    panel.querySelector('#siwc_resume').hidden = restriction?.code !== 'subscription_sharing_usage_limit_exceeded';
+-    panel.querySelector('#siwc_using').hidden = !session.sharing;
+-    const identity = [session.identity?.name, session.identity?.email, session.profileLabel].filter(Boolean).join(' · ');
+-    const descriptions = {
+-        disconnected: 'Sign in to connect your ChatGPT account.',
+-        connecting: 'Finish authorization in your system browser.',
+-        connected: session.sharing ? `Connected as ${identity}` : `Connected as ${identity}. Enable plan usage to send chats.`,
+-        reauth_required: 'Sign in again to restore your ChatGPT connection.',
+-    };
+-    const notice = signingIn ? descriptions.connecting : descriptions[session.status];
+-    panel.querySelector('#siwc_status').textContent = [notice, (signInError || restriction || session.error)?.message].filter(Boolean).join(' ');
+-    updateAccountButtons(panel);
+-}
+-
+-function updateAccountButtons(panel) {
+-    const id = panel.querySelector('#siwc_account').value;
+-    const profile = connection?.profiles.find((item) => item.id === id);
+-    const waiting = busy || connection?.signingIn;
+-    panel.querySelector('#siwc_account').disabled = Boolean(waiting);
+-    panel.querySelector('#siwc_signin').disabled = Boolean(waiting || profile?.requiresNewRegistration);
+-    panel.querySelector('#siwc_select').disabled = Boolean(waiting || !profile || profile.pending || id === activeProfile);
+-    panel.querySelector('#siwc_consent').disabled = Boolean(waiting || !profile || profile.sharing || profile.requiresNewRegistration);
+-}
+-
+-export function initChatGPTPlan({ headers, reconnect, showWelcome, setModel }) {
+-    sendHeaders = headers;
+-    const panel = document.getElementById('siwc_panel');
+-    panel.querySelector('#siwc_account').addEventListener('change', () => updateAccountButtons(panel));
+-    panel.querySelector('#model_siwc_select').addEventListener('change', (event) => setModel(event.target.value));
+-
+-    const bind = (id, handler) => panel.querySelector(`#${id}`).addEventListener('click', async (event) => {
+-        if (!event.isTrusted || (busy && id !== 'siwc_cancel')) return;
+-        const cancel = id === 'siwc_cancel';
+-        if (!cancel) busy = true;
+-        updateAccountButtons(panel);
+-        try {
+-            await handler(panel.querySelector('#siwc_account').value);
+-        } catch (error) {
+-            panel.querySelector('#siwc_status').textContent = error.message;
+-            showError(error);
+-        } finally {
+-            if (!cancel) busy = false;
+-            updateAccountButtons(panel);
+-        }
+-    });
+-
+-    const signIn = async (profileId, reconsent = false) => {
+-        await post('/sign-in', { ...(profileId && { profileId }), reconsent });
+-        let status;
+-        do {
+-            status = await (await post('/connection')).json();
+-            renderConnection(panel, status);
+-            if (status.signingIn) await new Promise((resolve) => setTimeout(resolve, 1200));
+-        } while (status.signingIn);
+-        if (status.signInError) throw planError(status.signInError);
+-        if (status.session.sharing && !localStorage.getItem('sillytavern.siwc.welcomed')) {
+-            localStorage.setItem('sillytavern.siwc.welcomed', 'true');
+-            await showWelcome();
+-        }
+-        reconnect();
+-    };
+-
+-    bind('siwc_signin', signIn);
+-    bind('siwc_consent', (id) => signIn(id, true));
+-    bind('siwc_cancel', () => post('/cancel-sign-in'));
+-    bind('siwc_select', async (profileId) => {
+-        await post('/select-account', { profileId });
+-        reconnect();
+-    });
+-    bind('siwc_signout', async () => {
+-        try {
+-            await post('/sign-out');
+-        } finally {
+-            reconnect();
+-        }
+-    });
+-    bind('siwc_resume', async () => {
+-        await post('/resume-usage');
+-        reconnect();
+-    });
+-}
+-
+-export async function checkChatGPTPlan({ signal, preferredModel, setModel }) {
+-    const panel = document.getElementById('siwc_panel');
+-    const picker = panel.querySelector('#model_siwc_select');
+-    picker.replaceChildren(new Option('Select a model', ''));
+-    try {
+-        const status = await (await post('/connection', {}, signal)).json();
+-        signal.throwIfAborted();
+-        renderConnection(panel, status);
+-        if (!status.session.sharing || status.signingIn) return false;
+-        const { models, profileId } = await (await post('/models', { refresh: true }, signal)).json();
+-        signal.throwIfAborted();
+-        if (profileId !== activeProfile) throw new Error('The active ChatGPT account changed. Connect again.');
+-        for (const model of models) picker.add(new Option(model.displayName, model.slug));
+-        const model = models.find((entry) => entry.slug === preferredModel) ?? models[0];
+-        picker.value = model?.slug || '';
+-        setModel(picker.value);
+-        if (!model) panel.querySelector('#siwc_status').textContent = 'This ChatGPT account has no available models.';
+-        return Boolean(model);
+-    } catch (error) {
+-        if (!signal.aborted) panel.querySelector('#siwc_status').textContent = error.message;
+-        return false;
+-    }
+-}
+-
+-export async function sendChatGPTPlan({ messages, model, stream, signal, refreshStatus }) {
+-    const fail = (error) => {
+-        showError(error);
+-        if (['subscription_sharing_usage_limit_exceeded', 'subscription_sharing_usage_unavailable', 'sign_in_required', 'account_changed'].includes(error.code)) {
+-            refreshStatus();
+-        }
+-        throw error;
+-    };
+-
+-    try {
+-        if (!activeProfile || !model) throw new Error('Connect ChatGPT Plan Usage and select an available model.');
+-        const response = await post('/generate', { messages, model, stream, profileId: activeProfile }, signal);
+-        if (!stream) return await response.json();
+-        const reader = response.body.pipeThrough(getEventSourceStream()).getReader();
+-        return async function* streamData() {
+-            let text = '';
+-            const state = { reasoning: '', images: [], signature: '', toolSignatures: {} };
+-            try {
+-                while (true) {
+-                    const { done, value } = await reader.read();
+-                    if (done) throw new Error('The ChatGPT stream ended before completion.');
+-                    const event = JSON.parse(value.data);
+-                    if (event.error) throw planError(event.error);
+-                    if (event.completed) {
+-                        if (!text && event.text) yield { text: event.text, swipes: [], toolCalls: [], state };
+-                        return;
+-                    }
+-                    text += event.delta;
+-                    yield { text, swipes: [], toolCalls: [], state };
+-                }
+-            } catch (error) {
+-                if (!signal.aborted) fail(error);
+-            } finally {
+-                await reader.cancel().catch(() => {});
+-            }
+-        };
+-    } catch (error) {
+-        return fail(error);
+-    }
+-}
+diff --git a/public/scripts/openai.js b/public/scripts/openai.js
+index 8b99391..9d9d628 100644
+--- a/public/scripts/openai.js
++++ b/public/scripts/openai.js
+@@ -47,7 +47,6 @@ import { forceCharacterEditorTokenize, getCustomStoppingStrings, persona_descrip
+ import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
+ 
+ import { getEventSourceStream } from './sse-stream.js';
+-import { checkChatGPTPlan, initChatGPTPlan, sendChatGPTPlan } from './chatgpt-plan.js';
+ import {
+     clamp,
+     createThumbnail,
+@@ -99,6 +98,7 @@ export {
+ };
+ 
+ let openai_messages_count = 0;
++let chatGPTPlanAdapter = null;
+ 
+ const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{charIfNotGroup}} and {{user}}.';
+ const default_nsfw_prompt = '';
+@@ -3149,11 +3149,13 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, pl
+ 
+     const model = getChatCompletionModel(oai_settings);
+     if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++        const adapter = chatGPTPlanAdapter;
++        if (!adapter) throw new Error(t`Enable the ChatGPT Plan Usage extension before sending a chat.`);
+         if (type === 'quiet' && !planTest) throw new Error('ChatGPT Plan Usage is available for interactive SillyTavern chats.');
+         if (jsonSchema) throw new Error('ChatGPT Plan Usage supports text replies.');
+         const data = { model, messages, stream: oai_settings.stream_openai && type !== 'quiet' };
+         await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, data);
+-        return sendChatGPTPlan({ ...data, signal, refreshStatus: reconnectOpenAi });
++        return adapter.generate({ ...data, signal, refreshStatus: reconnectOpenAi });
+     }
+     const { generate_data, stream, canMultiSwipe } = await createGenerationParameters(oai_settings, model, type, messages, { jsonSchema });
+     await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generate_data);
+@@ -4414,7 +4416,11 @@ function loadOpenAISettings(data, settings) {
+     $('#openrouter_providers_chat').trigger('change');
+     $('#openrouter_quantizations_chat').trigger('change');
+     $('#nanogpt_provider').trigger('change');
+-    $('#chat_completion_source').trigger('change');
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN && !chatGPTPlanAdapter) {
++        showUnavailableChatGPTPlan();
++    } else {
++        $('#chat_completion_source').trigger('change');
++    }
+ }
+ 
+ function setNamesBehaviorControls() {
+@@ -4472,7 +4478,7 @@ function setToolReasoningControls() {
+ async function getStatusOpen() {
+     if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
+         const signal = abortStatusCheck.signal;
+-        const connected = await checkChatGPTPlan({ signal, preferredModel: oai_settings.chatgpt_plan_model, setModel: setChatGPTPlanModel });
++        const connected = await chatGPTPlanAdapter?.checkConnection({ signal, preferredModel: oai_settings.chatgpt_plan_model });
+         if (!signal.aborted && oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
+             setOnlineStatus(connected ? t`Valid` : 'no_connection');
+             updateFeatureSupportFlags();
+@@ -6777,19 +6783,41 @@ function updateFeatureSupportFlags() {
+     }
+ }
+ 
+-function setChatGPTPlanModel(model) {
++export function setChatGPTPlanModel(model) {
+     if (oai_settings.chatgpt_plan_model === model) return;
+     oai_settings.chatgpt_plan_model = model;
+     saveSettingsDebounced();
+ }
+ 
++function showUnavailableChatGPTPlan() {
++    const picker = $('#chat_completion_source');
++    if (!picker.find('#unavailable_chatgpt_plan').length) {
++        $('<option id="unavailable_chatgpt_plan" value="" disabled></option>').text(t`Select a Chat Completion source`).prependTo(picker);
++    }
++    picker.val('');
++    cancelStatusCheck('ChatGPT Plan Usage extension is unavailable');
++    setOnlineStatus('no_connection');
++    toggleChatCompletionForms();
++    updateFeatureSupportFlags();
++    resultCheckStatus();
++}
++
++/** Registers the transport provided by the installed ChatGPT Plan Usage UI extension. */
++export function registerChatGPTPlanSource(adapter) {
++    if (chatGPTPlanAdapter) throw new Error('A ChatGPT Plan Usage extension is already active.');
++    chatGPTPlanAdapter = adapter;
++    $('#unavailable_chatgpt_plan').remove();
++    if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) {
++        $('#chat_completion_source').val(chat_completion_sources.CHATGPT_PLAN).trigger('change');
++    }
++    return () => {
++        if (chatGPTPlanAdapter !== adapter) return;
++        chatGPTPlanAdapter = null;
++        if (oai_settings.chat_completion_source === chat_completion_sources.CHATGPT_PLAN) showUnavailableChatGPTPlan();
++    };
++}
++
+ export function initOpenAI() {
+-    initChatGPTPlan({
+-        headers: getRequestHeaders,
+-        reconnect: reconnectOpenAi,
+-        setModel: setChatGPTPlanModel,
+-        showWelcome: () => Popup.show.text('Using your ChatGPT plan', 'Eligible requests in SillyTavern use your ChatGPT plan or credits. Review or change your limits in ChatGPT settings under Usage.'),
+-    });
+     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+         name: 'proxy',
+         callback: runProxyCallback,
+@@ -7000,6 +7028,8 @@ export function initOpenAI() {
+     });
+ 
+     $('#chat_completion_source').on('change', function () {
++        if (this.selectedOptions[0]?.id === 'unavailable_chatgpt_plan') return;
++        $('#unavailable_chatgpt_plan').remove();
+         cancelStatusCheck('Chat Completion source changed');
+         model_list = [];
+         oai_settings.chat_completion_source = String($(this).find(':selected').val());
